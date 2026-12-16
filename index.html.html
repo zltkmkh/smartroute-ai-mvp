@@ -1,0 +1,1183 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmartRoute AI — Автопілот кур'єрської доставки «останньої милі» (MVP)</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Font Awesome для охайних іконок -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eff6ff',
+              100: '#dbeafe',
+              500: '#3b82f6',
+              600: '#2563eb',
+              700: '#1d4ed8',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    /* Плавна анімація пунктиру на карті */
+    @keyframes dashFlow {
+      to {
+        stroke-dashoffset: -24;
+      }
+    }
+    .route-animated {
+      stroke-dasharray: 8 4;
+      animation: dashFlow 1.2s linear infinite;
+    }
+    /* Пульсація активної точки на карті */
+    @keyframes pulseRing {
+      0% { transform: scale(0.9); opacity: 0.8; }
+      70% { transform: scale(1.8); opacity: 0; }
+      100% { transform: scale(1.8); opacity: 0; }
+    }
+    .pulse-circle {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pulseRing 2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+    }
+    /* Кастомний скролбар для списків */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-blue-100 selection:text-blue-700">
+
+  <!-- Сповіщення (Toast) замість alert() -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ВЕРХНЯ НАВІГАЦІЙНА ПАНЕЛЬ -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 h-auto min-h-[68px] py-2.5 flex flex-wrap items-center justify-between gap-3">
+      
+      <!-- Логотип та назва -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-brand-600 flex items-center justify-center text-white shadow-sm shadow-blue-600/30 shrink-0">
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="5" cy="19" r="2.5" fill="#38bdf8" stroke="white" stroke-width="1.5"/>
+            <circle cx="12" cy="12" r="2.2" fill="#38bdf8" stroke="white" stroke-width="1.5"/>
+            <circle cx="19" cy="5" r="2.8" fill="#facc15" stroke="white" stroke-width="1.5"/>
+            <path d="M6.8 17.2C8.5 15.5 9.8 14.2 10.5 13.5M13.5 10.5C15 9 16 8 17.2 6.8" stroke="white" stroke-width="2.4"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-extrabold text-lg tracking-tight text-slate-900">SmartRoute <span class="text-brand-600">AI</span></span>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-50 text-brand-600 border border-blue-200">MVP v1.0</span>
+          </div>
+          <p class="text-xs text-slate-500 hidden md:block">Автопілот кур'єрської доставки «останньої милі»</p>
+        </div>
+      </div>
+
+      <!-- Перемикач 3 ключових модулів MVP -->
+      <nav class="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200/80 order-3 lg:order-2 w-full lg:w-auto justify-between sm:justify-start overflow-x-auto">
+        <button onclick="switchModule('dispatcher')" id="tab-dispatcher" class="module-tab flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-white text-brand-600 shadow-xs cursor-pointer whitespace-nowrap">
+          <i class="fa-solid fa-map-location-dot"></i>
+          <span>1. Вебкабінет диспетчера</span>
+        </button>
+        <button onclick="switchModule('driver')" id="tab-driver" class="module-tab flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition-all cursor-pointer whitespace-nowrap">
+          <i class="fa-solid fa-mobile-screen-button"></i>
+          <span>2. Мобільний додаток кур'єра</span>
+        </button>
+        <button onclick="switchModule('customer')" id="tab-customer" class="module-tab flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition-all cursor-pointer whitespace-nowrap">
+          <i class="fa-solid fa-location-crosshairs"></i>
+          <span>3. Live-трекінг покупця</span>
+        </button>
+      </nav>
+
+      <!-- Статус інтеграції CRM -->
+      <div class="flex items-center gap-2.5 order-2 lg:order-3">
+        <div class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span>KeyCRM: Підключено</span>
+        </div>
+        <div class="flex items-center gap-2 pl-2 border-l border-slate-200">
+          <div class="w-8 h-8 rounded-full bg-slate-800 text-white text-xs font-bold flex items-center justify-center">KC</div>
+          <div class="hidden xl:block text-left">
+            <p class="text-xs font-semibold text-slate-800 leading-tight">KavaCraft Харків</p>
+            <p class="text-[11px] text-slate-500">Тариф «Бізнес»</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ГОЛОВНИЙ КОНТЕЙНЕР -->
+  <main class="flex-grow max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5">
+
+    <!-- ===================================================================== -->
+    <!-- МОДУЛЬ 1: ВЕБКАБІНЕТ ДИСПЕТЧЕРА                                      -->
+    <!-- ===================================================================== -->
+    <section id="module-dispatcher" class="space-y-5">
+      
+      <!-- 4 КАРТКИ KPI ЗВЕРХУ -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <!-- KPI 1 -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs flex items-start justify-between">
+          <div>
+            <p class="text-xs font-medium text-slate-500">Час розрахунку</p>
+            <p id="kpi-calc-time" class="text-2xl font-extrabold text-brand-600 mt-1">42 сек</p>
+            <p class="text-xs text-slate-500 mt-1 flex items-center gap-1">
+              <span class="inline-block px-1.5 py-0.5 rounded bg-blue-50 text-brand-600 font-semibold">замість 2,5 год</span>
+              <span>в Excel</span>
+            </p>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-blue-50 text-brand-600 flex items-center justify-center text-lg">
+            <i class="fa-solid fa-bolt"></i>
+          </div>
+        </div>
+
+        <!-- KPI 2 -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs flex items-start justify-between">
+          <div>
+            <p class="text-xs font-medium text-slate-500">Економія пального</p>
+            <p id="kpi-fuel" class="text-2xl font-extrabold text-emerald-600 mt-1">-22,4%</p>
+            <p class="text-xs text-slate-500 mt-1 flex items-center gap-1">
+              <span id="kpi-fuel-liters" class="inline-block px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold">34,5 л за зміну</span>
+              <span>OSRM AI</span>
+            </p>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-lg">
+            <i class="fa-solid fa-gas-pump"></i>
+          </div>
+        </div>
+
+        <!-- KPI 3 -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs flex items-start justify-between">
+          <div>
+            <p class="text-xs font-medium text-slate-500">Вчасна доставка</p>
+            <p class="text-2xl font-extrabold text-slate-900 mt-1">98,6%</p>
+            <p class="text-xs text-slate-500 mt-1 flex items-center gap-1">
+              <span class="inline-block px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">Time Windows</span>
+              <span>без запізнень</span>
+            </p>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-lg">
+            <i class="fa-solid fa-clock"></i>
+          </div>
+        </div>
+
+        <!-- KPI 4 -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs flex items-start justify-between">
+          <div>
+            <p class="text-xs font-medium text-slate-500">Дзвінки в підтримку</p>
+            <p class="text-2xl font-extrabold text-violet-600 mt-1">-70%</p>
+            <p class="text-xs text-slate-500 mt-1 flex items-center gap-1">
+              <span class="inline-block px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 font-semibold">Live-трекінг</span>
+              <span>для покупців</span>
+            </p>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center text-lg">
+            <i class="fa-solid fa-headset"></i>
+          </div>
+        </div>
+      </div>
+
+      <!-- РОБОЧА ЗОНА: ЛІВА ПАНЕЛЬ КЕРУВАННЯ + ІНТЕРАКТИВНА SVG-КАРТА -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        
+        <!-- ЛІВА ПАНЕЛЬ КЕРУВАННЯ (4 колонки) -->
+        <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="font-bold text-base text-slate-900">Пул замовлень • Харків</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Сьогодні: <span id="total-orders-count" class="font-bold text-slate-800">145</span> адрес • <span class="font-semibold text-slate-700">5 авто</span> на зміні</p>
+            </div>
+            <button onclick="toggleAddOrderForm()" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer" title="Додати нове експрес-замовлення з KeyCRM">
+              <i class="fa-solid fa-plus text-brand-600"></i>
+              <span>Замовлення</span>
+            </button>
+          </div>
+
+          <!-- Форма додавання тестового замовлення (прихована за замовчуванням) -->
+          <div id="add-order-panel" class="hidden bg-blue-50/70 border border-blue-200 rounded-xl p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-brand-700"><i class="fa-solid fa-cart-plus mr-1"></i> Нове експрес-замовлення</span>
+              <button onclick="toggleAddOrderForm()" class="text-slate-400 hover:text-slate-600 text-xs cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <input id="new-order-address" type="text" value="вул. Сумська, 72 (Центр)" placeholder="Адреса доставки в Харкові" class="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-brand-600" />
+            <div class="grid grid-cols-2 gap-2">
+              <select id="new-order-window" class="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-brand-600">
+                <option value="13:00–14:00">13:00–14:00</option>
+                <option value="14:00–15:30">14:00–15:30</option>
+                <option value="15:30–17:00">15:30–17:00</option>
+              </select>
+              <select id="new-order-route" class="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-brand-600">
+                <option value="0">Авто-підбір AI</option>
+                <option value="1">Маршрут №1 (Коваленко)</option>
+                <option value="2">Маршрут №2 (Сидоренко)</option>
+                <option value="3">Маршрут №3 (Бондар)</option>
+              </select>
+            </div>
+            <button onclick="addNewTestOrder()" class="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition cursor-pointer">
+              Додати в пул та перерахувати
+            </button>
+          </div>
+
+          <!-- Головна синя кнопка AI VRP -->
+          <button id="btn-optimize" onclick="runAiOptimization()" class="w-full py-3 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 active:scale-[0.99] text-white font-bold text-sm shadow-md shadow-blue-600/25 transition flex items-center justify-center gap-2.5 cursor-pointer">
+            <i id="optimize-icon" class="fa-solid fa-wand-magic-sparkles"></i>
+            <span id="optimize-text">Оптимізувати маршрути (AI VRP)</span>
+          </button>
+
+          <!-- Список 5 маршрутів кур'єрів -->
+          <div class="space-y-2.5 pt-1" id="routes-list">
+            <!-- Генерується через JS -->
+          </div>
+        </div>
+
+        <!-- ПРАВА ЧАСТИНА: ІНТЕРАКТИВНА SVG-КАРТА ХАРКОВА (8 колонок) -->
+        <div class="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
+          <!-- Верхня панель карти -->
+          <div class="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+            <div class="flex items-center gap-2">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700">
+                <i class="fa-solid fa-layer-group text-brand-600"></i>
+                Рушій: OpenStreetMap (OSRM) + Google Traffic
+              </span>
+              <button onclick="selectRouteFilter('all')" id="filter-all" class="px-2.5 py-1 rounded-lg bg-brand-600 text-white text-xs font-semibold transition cursor-pointer">
+                Усі 5 авто
+              </button>
+            </div>
+            <p class="text-xs text-slate-500"><i class="fa-solid fa-hand-pointer text-brand-600 mr-1"></i> Натисніть на будь-яку точку доставки на карті</p>
+          </div>
+
+          <!-- Контейнер SVG-карти -->
+          <div class="relative w-full h-[460px] sm:h-[510px] bg-[#eef2f6] select-none overflow-hidden">
+            
+            <!-- Оверлей анімації AI-розрахунку -->
+            <div id="ai-loading-overlay" class="hidden absolute inset-0 z-20 bg-slate-900/65 backdrop-blur-xs flex flex-col items-center justify-center text-white p-6 text-center">
+              <div class="w-14 h-14 rounded-2xl bg-brand-600 flex items-center justify-center text-2xl mb-4 shadow-lg animate-bounce">
+                <i class="fa-solid fa-microchip"></i>
+              </div>
+              <h3 class="text-lg font-bold">Гібридний AI-роутинг (VRPTW)...</h3>
+              <p id="ai-step-label" class="text-xs text-blue-200 mt-1.5 max-w-md">Побудова матриці відстаней OpenStreetMap (OSRM) та аналіз заторів Google Traffic...</p>
+              <div class="w-64 h-2 bg-slate-700 rounded-full overflow-hidden mt-4">
+                <div id="ai-progress-bar" class="h-full bg-brand-500 transition-all duration-300" style="width: 15%"></div>
+              </div>
+            </div>
+
+            <!-- Спливаюча картка деталей замовлення при кліку на точку -->
+            <div id="point-detail-card" class="hidden absolute top-4 left-4 z-10 w-72 sm:w-80 bg-white/95 backdrop-blur-md rounded-xl border border-slate-200 shadow-xl p-4 transition-all">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <span id="detail-badge" class="inline-block px-2 py-0.5 rounded text-[11px] font-bold bg-blue-50 text-brand-600">Маршрут №1</span>
+                  <h4 id="detail-order-id" class="font-bold text-sm text-slate-900 mt-1">Замовлення #4819</h4>
+                </div>
+                <button onclick="closePointDetail()" class="w-6 h-6 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center cursor-pointer">
+                  <i class="fa-solid fa-xmark"></i>
+                </button>
+              </div>
+              <div class="mt-3 space-y-2 text-xs">
+                <div class="flex items-start gap-2 text-slate-700">
+                  <i class="fa-solid fa-location-dot text-brand-600 mt-0.5"></i>
+                  <span id="detail-address" class="font-medium">просп. Науки, 40, під'їзд 2</span>
+                </div>
+                <div class="flex items-center gap-2 text-slate-600">
+                  <i class="fa-regular fa-clock text-slate-400"></i>
+                  <span>Вікно доставки: <b id="detail-window" class="text-slate-800">12:30–13:00</b></span>
+                </div>
+                <div class="flex items-center gap-2 text-slate-600">
+                  <i class="fa-solid fa-user text-slate-400"></i>
+                  <span>Клієнт: <b id="detail-client" class="text-slate-800">Олена К.</b> • <span id="detail-sum" class="font-semibold text-emerald-700">890 грн</span></span>
+                </div>
+                <div class="pt-2 border-t border-slate-100 flex items-center justify-between">
+                  <span id="detail-status" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                    В дорозі (наступна)
+                  </span>
+                  <button onclick="openOrderInDriverApp()" class="text-brand-600 hover:text-brand-700 font-semibold underline cursor-pointer">
+                    У додаток водія →
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- ІНТЕРАКТИВНА SVG-КАРТА МІСТА ХАРКІВ -->
+            <svg id="city-map-svg" viewBox="0 0 800 500" class="w-full h-full object-cover">
+              <defs>
+                <pattern id="cityGrid" width="40" height="40" patternUnits="userSpaceOnUse">
+                  <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#e2e8f0" stroke-width="1"/>
+                </pattern>
+              </defs>
+
+              <!-- Фон карти -->
+              <rect width="800" height="500" fill="#f1f5f9" />
+              <rect width="800" height="500" fill="url(#cityGrid)" />
+
+              <!-- Паркові зони (Саржин Яр, Парк Горького, Лісопарк) -->
+              <path d="M 270 60 Q 350 40 410 95 Q 390 155 310 145 Q 250 120 270 60 Z" fill="#dcfce7" opacity="0.75"/>
+              <path d="M 110 290 Q 180 270 210 330 Q 175 390 105 365 Z" fill="#dcfce7" opacity="0.65"/>
+              <path d="M 610 330 Q 700 310 735 385 Q 680 440 600 410 Z" fill="#dcfce7" opacity="0.65"/>
+
+              <!-- Річки Харків та Лопань -->
+              <path d="M 330 0 Q 315 140 355 240 T 335 500" fill="none" stroke="#bae6fd" stroke-width="14" stroke-linecap="round"/>
+              <path d="M 490 0 Q 470 160 355 240" fill="none" stroke="#bae6fd" stroke-width="10" stroke-linecap="round"/>
+
+              <!-- Головні магістралі Харкова (просп. Науки, Сумська, Героїв Праці, Гагаріна, Полтавський Шлях) -->
+              <g stroke="#ffffff" stroke-width="8" stroke-linecap="round" opacity="0.9">
+                <line x1="80" y1="250" x2="740" y2="250" />
+                <line x1="395" y1="20" x2="395" y2="480" />
+                <line x1="150" y1="70" x2="660" y2="430" />
+                <line x1="160" y1="420" x2="680" y2="85" />
+                <circle cx="395" cy="250" r="105" fill="none" stroke="#ffffff" stroke-width="6" />
+              </g>
+
+              <!-- Підписи районів міста -->
+              <g fill="#94a3b8" font-size="11" font-weight="600" letter-spacing="0.6">
+                <text x="145" y="65">ОЛЕКСІЇВКА</text>
+                <text x="355" y="45">ПАВЛОВЕ ПОЛЕ</text>
+                <text x="615" y="75">САЛТІВКА</text>
+                <text x="105" y="235">ХОЛОДНА ГОРА</text>
+                <text x="635" y="280">НЕМИШЛЯ / ХТЗ</text>
+                <text x="430" y="455">ПРОСП. ГАГАРІНА</text>
+                <text x="165" y="450">НОВА БАВАРІЯ</text>
+              </g>
+
+              <!-- Шар ліній маршрутів (заповнюється JS) -->
+              <g id="svg-routes-layer"></g>
+
+              <!-- Шар точок доставки (заповнюється JS) -->
+              <g id="svg-points-layer"></g>
+
+              <!-- Центральний склад / Ростерія KavaCraft -->
+              <g transform="translate(395, 250)" class="cursor-pointer" onclick="showWarehouseToast()">
+                <circle r="22" fill="#2563eb" opacity="0.18" class="pulse-circle"/>
+                <rect x="-15" y="-15" width="30" height="30" rx="8" fill="#0f172a" stroke="#ffffff" stroke-width="2.5"/>
+                <text x="0" y="4" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="800">KC</text>
+                <g transform="translate(0, -24)">
+                  <rect x="-86" y="-16" width="172" height="20" rx="6" fill="#0f172a"/>
+                  <text x="0" y="-3" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="700">Склад / Ростерія KavaCraft</text>
+                </g>
+              </g>
+            </svg>
+
+            <!-- Легенда в правому нижньому куті карти -->
+            <div class="hidden sm:flex flex-col gap-1.5 absolute bottom-3 right-3 bg-white/95 backdrop-blur-xs border border-slate-200 rounded-xl px-3 py-2.5 text-[11px] shadow-sm">
+              <div class="font-bold text-slate-700 mb-0.5">Активні екіпажі на лінії:</div>
+              <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-blue-600"></span><span>№1 Коваленко А. (Павлове Поле / Центр)</span></div>
+              <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-emerald-600"></span><span>№2 Сидоренко М. (Салтівка)</span></div>
+              <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span><span>№3 Бондар О. (Олексіївка)</span></div>
+              <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-violet-600"></span><span>№4 Мельник І. (Гагаріна / Південь)</span></div>
+              <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span><span>№5 Ткаченко В. (Холодна Гора)</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- МОДУЛЬ 2: МОБІЛЬНИЙ ДОДАТОК КУР'ЄРА                                   -->
+    <!-- ===================================================================== -->
+    <section id="module-driver" class="hidden py-2">
+      <div class="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        
+        <!-- Ліва колонка: Опис роботи додатку водія -->
+        <div class="lg:col-span-5 space-y-4">
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-brand-600 text-xs font-bold border border-blue-200">
+            <i class="fa-solid fa-mobile-screen"></i> iOS & Android • Принцип «однієї кнопки»
+          </span>
+          <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 leading-tight">
+            Мобільний додаток кур'єра без паперових накладних
+          </h2>
+          <p class="text-sm text-slate-600 leading-relaxed">
+            Водій отримує готовий оптимізований маршрут одразу після розрахунку в кабінеті. Інтерфейс розроблено так, щоб новачок міг вийти на лінію за 5 хвилин без навчання.
+          </p>
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+            <div class="flex items-start gap-3">
+              <div class="w-8 h-8 rounded-lg bg-blue-50 text-brand-600 flex items-center justify-center shrink-0 mt-0.5"><i class="fa-solid fa-camera"></i></div>
+              <div>
+                <h4 class="text-xs font-bold text-slate-900">Proof of Delivery (POD)</h4>
+                <p class="text-xs text-slate-500 mt-0.5">Фотопідтвердження вручення пакунка з геолокацією та часом знімку.</p>
+              </div>
+            </div>
+            <div class="flex items-start gap-3">
+              <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 mt-0.5"><i class="fa-solid fa-receipt"></i></div>
+              <div>
+                <h4 class="text-xs font-bold text-slate-900">Вбудований ПРРО Checkbox</h4>
+                <p class="text-xs text-slate-500 mt-0.5">Миттєва фіскалізація оплати при отриманні та відправка електронного чека клієнту.</p>
+              </div>
+            </div>
+            <div class="flex items-start gap-3">
+              <div class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 mt-0.5"><i class="fa-solid fa-wifi"></i></div>
+              <div>
+                <h4 class="text-xs font-bold text-slate-900">Офлайн-кеш маршруту</h4>
+                <p class="text-xs text-slate-500 mt-0.5">Продовжує працювати навіть при тимчасовій втраті мобільного інтернету.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Права колонка: Реалістичний макет смартфона -->
+        <div class="lg:col-span-7 flex justify-center">
+          <div class="w-full max-w-[390px] bg-slate-900 rounded-[44px] p-3.5 shadow-2xl border-4 border-slate-800 relative">
+            <!-- Верхній виріз (Dynamic Island) -->
+            <div class="w-28 h-5 bg-black rounded-full mx-auto mb-2 flex items-center justify-end px-2.5">
+              <span class="w-2 h-2 rounded-full bg-slate-800"></span>
+            </div>
+
+            <!-- Екран смартфона -->
+            <div class="bg-slate-50 rounded-[32px] overflow-hidden flex flex-col min-h-[630px]">
+              
+              <!-- Синя шапка маршруту водія -->
+              <div class="bg-brand-600 text-white px-5 pt-4 pb-5">
+                <div class="flex items-center justify-between text-xs text-blue-100">
+                  <span><i class="fa-solid fa-truck-fast mr-1"></i> Коваленко А.</span>
+                  <span class="px-2 py-0.5 rounded-full bg-white/15 font-semibold text-white">Офлайн-кеш: ОК</span>
+                </div>
+                <div class="mt-2 flex items-baseline justify-between">
+                  <h3 class="text-lg font-extrabold">Маршрут №1 • Зупинка <span id="driver-stop-num">25</span>/31</h3>
+                  <span id="driver-progress-pct" class="text-xs font-bold bg-blue-800/60 px-2 py-0.5 rounded-md">81%</span>
+                </div>
+                <div class="w-full h-1.5 bg-blue-800/60 rounded-full overflow-hidden mt-2.5">
+                  <div id="driver-progress-bar" class="h-full bg-emerald-400 transition-all duration-300" style="width: 81%"></div>
+                </div>
+              </div>
+
+              <!-- Тіло картки активної зупинки -->
+              <div class="p-4 space-y-3.5 flex-grow flex flex-col justify-between">
+                <div class="space-y-3">
+                  <!-- Інформація про замовлення -->
+                  <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-2.5">
+                    <div class="flex items-center justify-between">
+                      <span id="driver-order-badge" class="text-xs font-bold text-brand-600 bg-blue-50 px-2.5 py-0.5 rounded-md">Замовлення #4819</span>
+                      <span id="driver-window" class="text-xs font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                        <i class="fa-regular fa-clock mr-1"></i>12:30–13:00
+                      </span>
+                    </div>
+
+                    <div>
+                      <p id="driver-client-name" class="text-base font-extrabold text-slate-900">Олена К.</p>
+                      <p id="driver-address" class="text-sm font-medium text-slate-700 mt-0.5">просп. Науки, 40, під'їзд 2</p>
+                      <p id="driver-notes" class="text-xs text-slate-500 mt-1">Код домофону: 48К • Поверх: 5 • Свіжообсмажена кава (2 пачки)</p>
+                    </div>
+
+                    <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between">
+                      <div>
+                        <p class="text-[11px] text-slate-400">До сплати при отриманні:</p>
+                        <p id="driver-amount" class="text-base font-extrabold text-slate-900">890 грн <span class="text-xs font-normal text-slate-500">(Картка)</span></p>
+                      </div>
+                      <a href="tel:+380671234567" onclick="event.preventDefault(); showToast('Виклик клієнта Олена К. через IP-телефонію...', 'info')" class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center transition">
+                        <i class="fa-solid fa-phone"></i>
+                      </a>
+                    </div>
+
+                    <button onclick="showToast('Маршрут до просп. Науки, 40 відкрито в навігаторі (4 хв, 1,8 км)', 'info')" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer">
+                      <i class="fa-solid fa-location-arrow text-sky-400"></i>
+                      <span>ВІДКРИТИ НАВІГАЦІЮ (4 хв • 1,8 км)</span>
+                    </button>
+                  </div>
+
+                  <!-- Блок підтвердження вручення (POD + ПРРО) -->
+                  <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-2xs space-y-2.5">
+                    <p class="text-xs font-bold text-slate-700">Обов'язкові дії при врученні:</p>
+                    <div class="grid grid-cols-2 gap-2.5">
+                      <button id="btn-pod-photo" onclick="capturePodPhoto()" class="p-3 rounded-xl border-2 border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-50 text-brand-700 flex flex-col items-center justify-center gap-1.5 text-center transition cursor-pointer">
+                        <i id="pod-icon" class="fa-solid fa-camera text-lg"></i>
+                        <span id="pod-label" class="text-[11px] font-bold leading-tight">Зробити фото пакунка (POD)</span>
+                      </button>
+
+                      <button id="btn-prro-check" onclick="issuePrroReceipt()" class="p-3 rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50/50 hover:bg-emerald-50 text-emerald-700 flex flex-col items-center justify-center gap-1.5 text-center transition cursor-pointer">
+                        <i id="prro-icon" class="fa-solid fa-receipt text-lg"></i>
+                        <span id="prro-label" class="text-[11px] font-bold leading-tight">Видати чек ПРРО Checkbox</span>
+                      </button>
+                    </div>
+
+                    <!-- Сформований фіскальний чек (з'являється при натисканні) -->
+                    <div id="fiscal-receipt-box" class="hidden bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 text-[11px] text-emerald-900 space-y-1">
+                      <div class="flex items-center justify-between font-bold">
+                        <span><i class="fa-solid fa-circle-check text-emerald-600 mr-1"></i> Фіскальний чек ПРРО сформовано</span>
+                        <span>№ 9041827</span>
+                      </div>
+                      <p class="text-emerald-700">ФН ПРРО: 4000819245 • Сума: <span id="receipt-sum">890,00</span> грн • Надіслано у Viber/SMS</p>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Головна кнопка завершення доставки -->
+                <button onclick="completeDriverDelivery()" class="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-extrabold text-sm shadow-md shadow-emerald-600/25 flex items-center justify-center gap-2 transition cursor-pointer">
+                  <i class="fa-solid fa-check-double"></i>
+                  <span>ЗАВЕРШИТИ ДОСТАВКУ</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- МОДУЛЬ 3: LIVE-ТРЕКІНГ ПОКУПЦЯ                                       -->
+    <!-- ===================================================================== -->
+    <section id="module-customer" class="hidden py-2">
+      <div class="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        
+        <!-- Ліва колонка: Пояснення цінності для бізнесу -->
+        <div class="lg:col-span-5 space-y-4">
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-violet-50 text-violet-700 text-xs font-bold border border-violet-200">
+            <i class="fa-solid fa-wand-sparkles"></i> Маркетинг-трекінг + Вірусне зростання
+          </span>
+          <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 leading-tight">
+            Жива карта для покупця та генератор повторних продажів
+          </h2>
+          <p class="text-sm text-slate-600 leading-relaxed">
+            Замість дзвінків «Де мій кур'єр?» клієнт отримує SMS/Viber-посилання на брендовану сторінку відстеження, а магазин — додатковий канал повторних замовлень через персональний промокод.
+          </p>
+
+          <!-- Панель симуляції наближення кур'єра -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-2xs">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-slate-800"><i class="fa-solid fa-sliders text-brand-600 mr-1.5"></i> Симуляція руху кур'єра</span>
+              <span id="sim-progress-label" class="text-xs font-bold text-brand-600">75% шляху</span>
+            </div>
+            <input id="courier-sim-slider" type="range" min="10" max="100" value="75" oninput="updateCustomerTracking(this.value)" class="w-full accent-brand-600 cursor-pointer" />
+            <div class="flex items-center justify-between gap-2">
+              <button onclick="simulateCourierStep()" class="flex-1 py-2 px-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold transition cursor-pointer">
+                <i class="fa-solid fa-forward-step mr-1"></i> Наблизити кур'єра
+              </button>
+              <button onclick="updateCustomerTracking(25)" class="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer">
+                Скинути
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Права колонка: Екран покупця -->
+        <div class="lg:col-span-7 flex justify-center">
+          <div class="w-full max-w-[420px] bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden flex flex-col">
+            
+            <!-- Брендована шапка магазину KavaCraft -->
+            <div class="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
+              <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 font-extrabold flex items-center justify-center text-sm">KC</div>
+                <div>
+                  <h3 class="text-sm font-bold">KavaCraft • Замовлення #4819</h3>
+                  <p class="text-[11px] text-slate-400">просп. Науки, 40, під'їзд 2</p>
+                </div>
+              </div>
+              <span id="customer-status-pill" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                Прямує до вас
+              </span>
+            </div>
+
+            <!-- Блок часу прибуття (ETA) -->
+            <div class="px-5 py-3.5 bg-blue-50/70 border-b border-blue-100 flex items-center justify-between">
+              <div>
+                <p class="text-xs text-slate-500">Орієнтовний час прибуття (ETA):</p>
+                <p id="customer-eta-text" class="text-lg font-extrabold text-slate-900 mt-0.5">Через ~4 хв <span class="text-sm font-semibold text-brand-600">(о 12:42)</span></p>
+              </div>
+              <div class="text-right">
+                <p class="text-[11px] text-slate-500">Ваш кур'єр:</p>
+                <p class="text-xs font-bold text-slate-800">Олександр К. • Renault Kangoo</p>
+              </div>
+            </div>
+
+            <!-- Жива SVG-карта руху кур'єра до клієнта -->
+            <div class="relative h-56 bg-slate-100 overflow-hidden">
+              <svg viewBox="0 0 400 220" class="w-full h-full">
+                <rect width="400" height="220" fill="#eef2f6"/>
+                <!-- Дороги на міні-карті -->
+                <path d="M 0 175 Q 140 165 210 110 T 400 45" fill="none" stroke="#ffffff" stroke-width="14" stroke-linecap="round"/>
+                <line x1="120" y1="0" x2="160" y2="220" stroke="#ffffff" stroke-width="8"/>
+                <line x1="280" y1="0" x2="250" y2="220" stroke="#ffffff" stroke-width="8"/>
+                
+                <!-- Пройдений шлях (сірий) та залишок маршруту (синій анімований) -->
+                <path d="M 55 170 Q 150 155 210 110 T 345 55" fill="none" stroke="#94a3b8" stroke-width="4" stroke-linecap="round"/>
+                <path id="customer-route-active" d="M 55 170 Q 150 155 210 110 T 345 55" fill="none" stroke="#2563eb" stroke-width="5" stroke-linecap="round" class="route-animated"/>
+
+                <!-- Точка клієнта ("Ви тут") -->
+                <g transform="translate(345, 55)">
+                  <circle r="16" fill="#ef4444" opacity="0.2" class="pulse-circle"/>
+                  <circle r="8" fill="#ef4444" stroke="#ffffff" stroke-width="2.5"/>
+                  <rect x="-26" y="-28" width="52" height="18" rx="5" fill="#0f172a"/>
+                  <text x="0" y="-16" text-anchor="middle" fill="#ffffff" font-size="9" font-weight="700">Ви тут</text>
+                </g>
+
+                <!-- Рухомий маркер кур'єра -->
+                <g id="customer-courier-marker" transform="translate(272, 82)">
+                  <circle r="18" fill="#2563eb" opacity="0.25" class="pulse-circle"/>
+                  <circle r="12" fill="#2563eb" stroke="#ffffff" stroke-width="2.5"/>
+                  <text x="0" y="4" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="800">🚗</text>
+                </g>
+              </svg>
+            </div>
+
+            <!-- Блок бонусу з промокодом FAST15 -->
+            <div class="p-5 space-y-4">
+              <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <span class="inline-flex items-center gap-1 text-xs font-extrabold text-amber-800">
+                      <i class="fa-solid fa-gift text-amber-600"></i> Подарунок від KavaCraft!
+                    </span>
+                    <p class="text-xs text-amber-900/90 mt-1 leading-relaxed">
+                      Дякуємо за замовлення! Ловіть <b>знижку 15%</b> на наступну доставку свіжообсмаженої кави та десертів:
+                    </p>
+                  </div>
+                </div>
+                <div class="mt-3 flex items-center gap-2">
+                  <div id="promo-code-text" class="flex-1 bg-white border border-amber-300 rounded-xl px-3.5 py-2 text-center font-mono font-extrabold text-sm tracking-wider text-slate-900 select-all">
+                    FAST15
+                  </div>
+                  <button onclick="copyPromoCode()" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shrink-0">
+                    <i class="fa-regular fa-copy"></i>
+                    <span>Скопіювати</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Вірусна плашка Powered by SmartRoute AI -->
+              <div onclick="switchModule('dispatcher')" class="rounded-xl bg-blue-50/80 hover:bg-blue-100/80 border border-blue-200 px-4 py-2.5 flex items-center justify-between transition cursor-pointer">
+                <div class="flex items-center gap-2">
+                  <span class="w-6 h-6 rounded-md bg-brand-600 text-white text-[10px] font-extrabold flex items-center justify-center">SR</span>
+                  <div>
+                    <p class="text-xs font-bold text-slate-800">Powered by <span class="text-brand-600">SmartRoute AI</span></p>
+                    <p class="text-[11px] text-slate-500">Автопілот доставки для вашого бізнесу</p>
+                  </div>
+                </div>
+                <span class="text-xs font-bold text-brand-600">Спробувати →</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // ДАНІ MVP ПРОЄКТУ «SMARTROUTE AI» (ХАРКІВ)
+    // =========================================================================
+    const routesData = [
+      {
+        id: 1,
+        name: 'Маршрут №1 — Коваленко А.',
+        district: 'Павлове Поле / Центр',
+        pointsCount: 31,
+        completedCount: 24,
+        distance: '28,4 км',
+        timeRange: '10:00–13:30',
+        color: '#2563eb', // blue-600
+        badgeBg: 'bg-blue-50 text-blue-700 border-blue-200',
+        path: 'M 395 250 L 385 185 L 350 130 L 370 85 L 425 95 L 430 155 L 410 210 Z',
+        stops: [
+          { id: '#4816', x: 385, y: 185, address: 'вул. Культури, 22Б', window: '10:30–11:30', client: 'Ігор М.', sum: '640 грн', status: 'Доставлено ✓', done: true },
+          { id: '#4817', x: 350, y: 130, address: 'просп. Науки, 56', window: '11:30–12:15', client: 'Марина В.', sum: '1 120 грн', status: 'Доставлено ✓', done: true },
+          { id: '#4818', x: 370, y: 85, address: 'вул. Отакара Яроша, 18', window: '12:00–12:45', client: 'Офіс IT-Hub', sum: '2 450 грн', status: 'Доставлено ✓', done: true },
+          { id: '#4819', x: 425, y: 95, address: 'просп. Науки, 40, під\'їзд 2', window: '12:30–13:00', client: 'Олена К.', sum: '890 грн', status: 'В дорозі (активна)', done: false },
+          { id: '#4820', x: 430, y: 155, address: 'вул. Трінклера, 9', window: '13:00–13:30', client: 'Дмитро С.', sum: '520 грн', status: 'Очікує в черзі', done: false }
+        ]
+      },
+      {
+        id: 2,
+        name: 'Маршрут №2 — Сидоренко М.',
+        district: 'Салтівка / Героїв Праці',
+        pointsCount: 29,
+        completedCount: 21,
+        distance: '31,2 км',
+        timeRange: '10:00–14:00',
+        color: '#059669', // emerald-600
+        badgeBg: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        path: 'M 395 250 L 485 215 L 565 170 L 645 120 L 690 165 L 620 225 L 510 245 Z',
+        stops: [
+          { id: '#4821', x: 485, y: 215, address: 'вул. Академіка Павлова, 140', window: '10:30–11:30', client: 'Наталія П.', sum: '780 грн', status: 'Доставлено ✓', done: true },
+          { id: '#4822', x: 565, y: 170, address: 'просп. Тракторобудівників, 89', window: '11:30–12:30', client: 'Сергій К.', sum: '950 грн', status: 'Доставлено ✓', done: true },
+          { id: '#4823', x: 645, y: 120, address: 'вул. Героїв Праці, 32А', window: '12:30–13:15', client: 'Кав\'ярня «Зерно»', sum: '3 100 грн', status: 'В дорозі (активна)', done: false },
+          { id: '#4824', x: 690, y: 165, address: 'вул. Валентинівська, 24', window: '13:15–14:00', client: 'Анна Л.', sum: '610 грн', status: 'Очікує в черзі', done: false }
+        ]
+      },
+      {
+        id: 3,
+        name: 'Маршрут №3 — Бондар О.',
+        district: 'Олексіївка / Перемога',
+        pointsCount: 30,
+        completedCount: 19,
+        distance: '26,8 км',
+        timeRange: '10:30–14:30',
+        color: '#f59e0b', // amber-500
+        badgeBg: 'bg-amber-50 text-amber-700 border-amber-200',
+        path: 'M 395 250 L 310 205 L 235 160 L 165 110 L 145 165 L 220 215 L 315 240 Z',
+        stops: [
+          { id: '#4825', x: 310, y: 205, address: 'вул. Клочківська, 192', window: '11:00–12:00', client: 'Віталій Г.', sum: '840 грн', status: 'Доставлено ✓', done: true },
+          { id: '#4826', x: 235, y: 160, address: 'просп. Людвіга Свободи, 35', window: '12:00–13:00', client: 'Оксана Т.', sum: '1 290 грн', status: 'В дорозі (активна)', done: false },
+          { id: '#4827', x: 165, y: 110, address: 'просп. Перемоги, 64', window: '13:00–14:00', client: 'Максим Р.', sum: '730 грн', status: 'Очікує в черзі', done: false }
+        ]
+      },
+      {
+        id: 4,
+        name: 'Маршрут №4 — Мельник І.',
+        district: 'просп. Гагаріна / Південь',
+        pointsCount: 28,
+        completedCount: 15,
+        distance: '29,5 км',
+        timeRange: '11:00–15:00',
+        color: '#7c3aed', // violet-600
+        badgeBg: 'bg-violet-50 text-violet-700 border-violet-200',
+        path: 'M 395 250 L 420 315 L 455 385 L 520 430 L 555 370 L 490 305 Z',
+        stops: [
+          { id: '#4828', x: 420, y: 315, address: 'просп. Гагаріна, 43', window: '11:30–12:30', client: 'Юлія Б.', sum: '920 грн', status: 'Доставлено ✓', done: true },
+          { id: '#4829', x: 455, y: 385, address: 'вул. Одеська, 12', window: '12:30–13:30', client: 'Артем Н.', sum: '1 450 грн', status: 'В дорозі (активна)', done: false },
+          { id: '#4830', x: 520, y: 430, address: 'просп. Героїв Сталінграда, 148', window: '13:30–14:45', client: 'Салон «Естетика»', sum: '1 890 грн', status: 'Очікує в черзі', done: false }
+        ]
+      },
+      {
+        id: 5,
+        name: 'Маршрут №5 — Ткаченко В.',
+        district: 'Холодна Гора / Полт. Шлях',
+        pointsCount: 27,
+        completedCount: 18,
+        distance: '24,1 км',
+        timeRange: '11:00–15:00',
+        color: '#e11d48', // rose-600
+        badgeBg: 'bg-rose-50 text-rose-700 border-rose-200',
+        path: 'M 395 250 L 315 275 L 230 305 L 145 275 L 130 345 L 235 375 L 330 315 Z',
+        stops: [
+          { id: '#4831', x: 315, y: 275, address: 'вул. Полтавський Шлях, 56', window: '11:30–12:30', client: 'Тетяна Ш.', sum: '670 грн', status: 'Доставлено ✓', done: true },
+          { id: '#4832', x: 230, y: 305, address: 'вул. Холодногірська, 14', window: '12:30–13:30', client: 'Олег Д.', sum: '1 050 грн', status: 'В дорозі (активна)', done: false },
+          { id: '#4833', x: 145, y: 275, address: 'вул. Дудинської, 1А', window: '13:30–14:30', client: 'Світлана М.', sum: '810 грн', status: 'Очікує в черзі', done: false }
+        ]
+      }
+    ];
+
+    let selectedRouteId = 'all';
+    let podPhotoDone = false;
+    let prroCheckDone = false;
+    let currentDriverStop = 25;
+
+    // =========================================================================
+    // ПЕРЕМИКАННЯ МІЖ 3 МОДУЛЯМИ MVP
+    // =========================================================================
+    function switchModule(moduleName) {
+      const modules = ['dispatcher', 'driver', 'customer'];
+      modules.forEach(m => {
+        const section = document.getElementById(`module-${m}`);
+        const tab = document.getElementById(`tab-${m}`);
+        if (m === moduleName) {
+          section.classList.remove('hidden');
+          tab.classList.add('bg-white', 'text-brand-600', 'shadow-xs', 'font-semibold');
+          tab.classList.remove('text-slate-600', 'font-medium');
+        } else {
+          section.classList.add('hidden');
+          tab.classList.remove('bg-white', 'text-brand-600', 'shadow-xs', 'font-semibold');
+          tab.classList.add('text-slate-600', 'font-medium');
+        }
+      });
+    }
+
+    // =========================================================================
+    // РЕНДЕР СПИСКУ МАРШРУТІВ ТА SVG-КАРТИ
+    // =========================================================================
+    function renderRoutesList() {
+      const container = document.getElementById('routes-list');
+      container.innerHTML = '';
+
+      routesData.forEach(route => {
+        const isSelected = selectedRouteId === route.id;
+        const pct = Math.round((route.completedCount / route.pointsCount) * 100);
+
+        const card = document.createElement('div');
+        card.onclick = () => selectRouteFilter(isSelected ? 'all' : route.id);
+        card.className = `p-3 rounded-xl border transition cursor-pointer ${
+          isSelected
+            ? 'border-brand-600 bg-blue-50/50 ring-2 ring-blue-600/15'
+            : 'border-slate-200 hover:border-slate-300 bg-slate-50/50 hover:bg-white'
+        }`;
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-3 h-3 rounded-full shrink-0" style="background:${route.color}"></span>
+              <p class="text-xs font-bold text-slate-900 truncate">${route.name}</p>
+            </div>
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded-md border ${route.badgeBg} shrink-0">
+              ${route.pointsCount} точок
+            </span>
+          </div>
+          <div class="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
+            <span>${route.district}</span>
+            <span>${route.timeRange} • <b>${route.distance}</b></span>
+          </div>
+          <div class="mt-2 flex items-center gap-2">
+            <div class="flex-1 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+              <div class="h-full rounded-full transition-all duration-300" style="width:${pct}%; background:${route.color}"></div>
+            </div>
+            <span class="text-[11px] font-semibold text-slate-700">${route.completedCount}/${route.pointsCount}</span>
+          </div>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    function renderMap() {
+      const routesLayer = document.getElementById('svg-routes-layer');
+      const pointsLayer = document.getElementById('svg-points-layer');
+      routesLayer.innerHTML = '';
+      pointsLayer.innerHTML = '';
+
+      routesData.forEach(route => {
+        const isVisible = selectedRouteId === 'all' || selectedRouteId === route.id;
+        const opacity = isVisible ? '1' : '0.14';
+
+        // Лінія маршруту
+        const pathEl = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        pathEl.setAttribute('d', route.path);
+        pathEl.setAttribute('fill', 'none');
+        pathEl.setAttribute('stroke', route.color);
+        pathEl.setAttribute('stroke-width', isVisible && selectedRouteId !== 'all' ? '4.5' : '3.2');
+        pathEl.setAttribute('stroke-linejoin', 'round');
+        pathEl.setAttribute('opacity', opacity);
+        if (isVisible) {
+          pathEl.classList.add('route-animated');
+        }
+        routesLayer.appendChild(pathEl);
+
+        // Точки зупинок
+        route.stops.forEach(stop => {
+          const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+          g.setAttribute('transform', `translate(${stop.x}, ${stop.y})`);
+          g.setAttribute('opacity', opacity);
+          g.style.cursor = 'pointer';
+          g.onclick = (e) => {
+            e.stopPropagation();
+            showPointDetail(route, stop);
+          };
+
+          // Пульсуюче кільце для активної точки
+          if (!stop.done && stop.status.includes('активна')) {
+            const pulse = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            pulse.setAttribute('r', '13');
+            pulse.setAttribute('fill', route.color);
+            pulse.setAttribute('opacity', '0.35');
+            pulse.classList.add('pulse-circle');
+            g.appendChild(pulse);
+          }
+
+          const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          circle.setAttribute('r', stop.done ? '5.5' : '7.5');
+          circle.setAttribute('fill', stop.done ? '#ffffff' : route.color);
+          circle.setAttribute('stroke', stop.done ? route.color : '#ffffff');
+          circle.setAttribute('stroke-width', '2.5');
+          g.appendChild(circle);
+
+          pointsLayer.appendChild(g);
+        });
+      });
+    }
+
+    function selectRouteFilter(id) {
+      selectedRouteId = id;
+      const btnAll = document.getElementById('filter-all');
+      if (id === 'all') {
+        btnAll.className = 'px-2.5 py-1 rounded-lg bg-brand-600 text-white text-xs font-semibold transition cursor-pointer';
+      } else {
+        btnAll.className = 'px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 text-xs font-semibold transition cursor-pointer';
+      }
+      renderRoutesList();
+      renderMap();
+    }
+
+    // =========================================================================
+    // ДЕТАЛІ ТОЧКИ НА КАРТІ ТА ПЕРЕХІД У ДОДАТОК ВОДІЯ
+    // =========================================================================
+    function showPointDetail(route, stop) {
+      const card = document.getElementById('point-detail-card');
+      document.getElementById('detail-badge').textContent = route.name.split('—')[0].trim();
+      document.getElementById('detail-badge').style.backgroundColor = route.color + '18';
+      document.getElementById('detail-badge').style.color = route.color;
+      document.getElementById('detail-order-id').textContent = `Замовлення ${stop.id}`;
+      document.getElementById('detail-address').textContent = stop.address;
+      document.getElementById('detail-window').textContent = stop.window;
+      document.getElementById('detail-client').textContent = stop.client;
+      document.getElementById('detail-sum').textContent = stop.sum;
+
+      const statusEl = document.getElementById('detail-status');
+      statusEl.textContent = stop.status;
+      if (stop.done) {
+        statusEl.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200';
+      } else {
+        statusEl.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200';
+      }
+
+      card.classList.remove('hidden');
+    }
+
+    function closePointDetail() {
+      document.getElementById('point-detail-card').classList.add('hidden');
+    }
+
+    function openOrderInDriverApp() {
+      switchModule('driver');
+      showToast('Відкрито активну зупинку у додатку водія Коваленко А.', 'info');
+    }
+
+    function showWarehouseToast() {
+      showToast('Центральний склад та ростерія KavaCraft (вул. Клочківська / Центр). Усі 5 авто завантажені.', 'info');
+    }
+
+    // =========================================================================
+    // АНІМАЦІЯ AI-ОПТИМІЗАЦІЇ (VRP) ТА ДОДАВАННЯ ЗАМОВЛЕННЯ
+    // =========================================================================
+    function runAiOptimization() {
+      const overlay = document.getElementById('ai-loading-overlay');
+      const bar = document.getElementById('ai-progress-bar');
+      const stepLabel = document.getElementById('ai-step-label');
+      const btn = document.getElementById('btn-optimize');
+
+      btn.disabled = true;
+      overlay.classList.remove('hidden');
+      bar.style.width = '20%';
+      stepLabel.textContent = '1/3 • Отримання актуальних замовлень із KeyCRM та геокодування...';
+
+      setTimeout(() => {
+        bar.style.width = '60%';
+        stepLabel.textContent = '2/3 • Побудова матриці відстаней OpenStreetMap (OSRM) + Google Traffic...';
+      }, 450);
+
+      setTimeout(() => {
+        bar.style.width = '95%';
+        stepLabel.textContent = '3/3 • Балансування часових вікон (VRPTW) та паркувальних слотів...';
+      }, 950);
+
+      setTimeout(() => {
+        overlay.classList.add('hidden');
+        btn.disabled = false;
+        bar.style.width = '15%';
+
+        // Оновлюємо KPI на реалістичні після перерахунку
+        const sec = Math.floor(Math.random() * 7) + 39; // 39-45 сек
+        document.getElementById('kpi-calc-time').textContent = `${sec} сек`;
+        document.getElementById('kpi-fuel').textContent = '-23,1%';
+        document.getElementById('kpi-fuel-liters').textContent = '35,8 л за зміну';
+
+        renderRoutesList();
+        renderMap();
+        showToast(`AI-оптимізацію завершено за ${sec} сек! Усі маршрути збалансовано без запізнень.`, 'success');
+      }, 1450);
+    }
+
+    function toggleAddOrderForm() {
+      const panel = document.getElementById('add-order-panel');
+      panel.classList.toggle('hidden');
+    }
+
+    function addNewTestOrder() {
+      const addressInput = document.getElementById('new-order-address');
+      const windowSelect = document.getElementById('new-order-window');
+      const routeSelect = document.getElementById('new-order-route');
+
+      const addr = addressInput.value.trim() || 'вул. Сумська, 72';
+      const targetRouteIdx = routeSelect.value === '0' ? 0 : parseInt(routeSelect.value, 10) - 1;
+      const route = routesData[targetRouteIdx];
+
+      const newId = `#${4834 + Math.floor(Math.random() * 50)}`;
+      route.pointsCount += 1;
+      route.stops.push({
+        id: newId,
+        x: 405 + Math.floor(Math.random() * 35 - 15),
+        y: 195 + Math.floor(Math.random() * 35 - 15),
+        address: addr,
+        window: windowSelect.value,
+        client: 'Новий клієнт (KeyCRM)',
+        sum: '750 грн',
+        status: 'Додано AI-автопілотом',
+        done: false
+      });
+
+      const totalEl = document.getElementById('total-orders-count');
+      totalEl.textContent = parseInt(totalEl.textContent, 10) + 1;
+
+      toggleAddOrderForm();
+      runAiOptimization();
+    }
+
+    // =========================================================================
+    // ІНТЕРАКТИВ МОДУЛЯ 2: МОБІЛЬНИЙ ДОДАТОК КУР'ЄРА
+    // =========================================================================
+    function capturePodPhoto() {
+      podPhotoDone = true;
+      const btn = document.getElementById('btn-pod-photo');
+      btn.className = 'p-3 rounded-xl border-2 border-blue-600 bg-blue-50 text-brand-700 flex flex-col items-center justify-center gap-1.5 text-center transition cursor-pointer';
+      document.getElementById('pod-icon').className = 'fa-solid fa-circle-check text-lg text-brand-600';
+      document.getElementById('pod-label').textContent = 'Фото пакунка збережено ✓';
+      showToast('Фотопідтвердження вручення (POD) прикріплено з геоміткою!', 'success');
+    }
+
+    function issuePrroReceipt() {
+      prroCheckDone = true;
+      const btn = document.getElementById('btn-prro-check');
+      btn.className = 'p-3 rounded-xl border-2 border-emerald-600 bg-emerald-50 text-emerald-700 flex flex-col items-center justify-center gap-1.5 text-center transition cursor-pointer';
+      document.getElementById('prro-icon').className = 'fa-solid fa-circle-check text-lg text-emerald-600';
+      document.getElementById('prro-label').textContent = 'Чек ПРРО видано ✓';
+      document.getElementById('fiscal-receipt-box').classList.remove('hidden');
+      showToast('Фіскальний чек через ПРРО Checkbox успішно сформовано!', 'success');
+    }
+
+    function completeDriverDelivery() {
+      if (!podPhotoDone || !prroCheckDone) {
+        showToast('Підказка: спочатку зробіть фото пакунка (POD) та видайте чек ПРРО!', 'warning');
+        return;
+      }
+
+      if (currentDriverStop < 31) {
+        currentDriverStop += 1;
+      } else {
+        currentDriverStop = 25;
+      }
+
+      const pct = Math.round((currentDriverStop / 31) * 100);
+      document.getElementById('driver-stop-num').textContent = currentDriverStop;
+      document.getElementById('driver-progress-pct').textContent = `${pct}%`;
+      document.getElementById('driver-progress-bar').style.width = `${pct}%`;
+
+      // Оновлюємо дані наступної зупинки (26/31)
+      document.getElementById('driver-order-badge').textContent = `Замовлення #48${currentDriverStop - 6}`;
+      document.getElementById('driver-window').innerHTML = `<i class="fa-regular fa-clock mr-1"></i>13:00–13:30`;
+      document.getElementById('driver-client-name').textContent = currentDriverStop === 26 ? 'Дмитро С.' : 'Олена К.';
+      document.getElementById('driver-address').textContent = currentDriverStop === 26 ? 'вул. Трінклера, 9, офіс 14' : 'просп. Науки, 40, під\'їзд 2';
+      document.getElementById('driver-notes').textContent = currentDriverStop === 26 ? 'Бізнес-центр, залишити на рецепції • 2 кг кави' : 'Код домофону: 48К • Поверх: 5';
+      document.getElementById('driver-amount').innerHTML = currentDriverStop === 26 ? `520 грн <span class="text-xs font-normal text-slate-500">(Оплачено онлайн)</span>` : `890 грн <span class="text-xs font-normal text-slate-500">(Картка)</span>`;
+      document.getElementById('receipt-sum').textContent = currentDriverStop === 26 ? '520,00' : '890,00';
+
+      // Скидаємо кнопки для нової зупинки
+      podPhotoDone = false;
+      prroCheckDone = false;
+      document.getElementById('btn-pod-photo').className = 'p-3 rounded-xl border-2 border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-50 text-brand-700 flex flex-col items-center justify-center gap-1.5 text-center transition cursor-pointer';
+      document.getElementById('pod-icon').className = 'fa-solid fa-camera text-lg';
+      document.getElementById('pod-label').textContent = 'Зробити фото пакунка (POD)';
+
+      document.getElementById('btn-prro-check').className = 'p-3 rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50/50 hover:bg-emerald-50 text-emerald-700 flex flex-col items-center justify-center gap-1.5 text-center transition cursor-pointer';
+      document.getElementById('prro-icon').className = 'fa-solid fa-receipt text-lg';
+      document.getElementById('prro-label').textContent = 'Видати чек ПРРО Checkbox';
+      document.getElementById('fiscal-receipt-box').classList.add('hidden');
+
+      // Оновлюємо лічильник у вебкабінеті диспетчера
+      if (routesData[0].completedCount < routesData[0].pointsCount) {
+        routesData[0].completedCount += 1;
+        renderRoutesList();
+      }
+
+      showToast(`Доставку завершено! Статус синхронізовано з KeyCRM. Наступна зупинка: ${currentDriverStop}/31.`, 'success');
+    }
+
+    // =========================================================================
+    // ІНТЕРАКТИВ МОДУЛЯ 3: LIVE-ТРЕКІНГ ПОКУПЦЯ
+    // =========================================================================
+    function updateCustomerTracking(val) {
+      const progress = parseInt(val, 10);
+      document.getElementById('courier-sim-slider').value = progress;
+      document.getElementById('sim-progress-label').textContent = `${progress}% шляху`;
+
+      // Інтерполяція позиції кур'єра по кривій шляху від (55, 170) до (345, 55)
+      const t = progress / 100;
+      const x = Math.round(55 + (345 - 55) * t);
+      const y = Math.round(170 + (55 - 170) * t - Math.sin(t * Math.PI) * 14);
+      document.getElementById('customer-courier-marker').setAttribute('transform', `translate(${x}, ${y})`);
+
+      const etaEl = document.getElementById('customer-eta-text');
+      const pillEl = document.getElementById('customer-status-pill');
+
+      if (progress >= 98) {
+        etaEl.innerHTML = `Кур'єр біля під'їзду! <span class="text-sm font-semibold text-emerald-600">(12:46)</span>`;
+        pillEl.textContent = 'Прибув на адресу';
+        pillEl.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500 text-white';
+      } else {
+        const minsLeft = Math.max(1, Math.round((100 - progress) * 0.16));
+        const arrivalMin = 38 + minsLeft;
+        etaEl.innerHTML = `Через ~${minsLeft} хв <span class="text-sm font-semibold text-brand-600">(о 12:${arrivalMin < 10 ? '0' + arrivalMin : arrivalMin})</span>`;
+        pillEl.textContent = 'Прямує до вас';
+        pillEl.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+      }
+    }
+
+    function simulateCourierStep() {
+      const slider = document.getElementById('courier-sim-slider');
+      const nextVal = Math.min(100, parseInt(slider.value, 10) + 15);
+      updateCustomerTracking(nextVal);
+      if (nextVal >= 100) {
+        showToast('Кур\'єр прибув до під\'їзду покупця!', 'success');
+      }
+    }
+
+    function copyPromoCode() {
+      const code = 'FAST15';
+      const tempInput = document.createElement('input');
+      tempInput.value = code;
+      document.body.appendChild(tempInput);
+      tempInput.select();
+      document.execCommand('copy');
+      document.body.removeChild(tempInput);
+      showToast('Промокод FAST15 (-15%) скопійовано у буфер обміну!', 'success');
+    }
+
+    // =========================================================================
+    // СИСТЕМА СПОВІЩЕНЬ (TOAST)
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+
+      const styles = {
+        success: 'bg-slate-900 text-white border-emerald-500',
+        warning: 'bg-amber-950 text-amber-50 border-amber-500',
+        info: 'bg-slate-900 text-white border-blue-500'
+      };
+      const icons = {
+        success: '<i class="fa-solid fa-circle-check text-emerald-400"></i>',
+        warning: '<i class="fa-solid fa-triangle-exclamation text-amber-400"></i>',
+        info: '<i class="fa-solid fa-circle-info text-sky-400"></i>'
+      };
+
+      toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border-l-4 shadow-xl text-xs font-medium max-w-sm transition-all duration-300 ${styles[type] || styles.info}`;
+      toast.innerHTML = `${icons[type] || icons.info}<span>${message}</span>`;
+
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(8px)';
+        setTimeout(() => toast.remove(), 300);
+      }, 3400);
+    }
+
+    // Ініціалізація при завантаженні сторінки
+    window.addEventListener('DOMContentLoaded', () => {
+      renderRoutesList();
+      renderMap();
+    });
+  </script>
+</body>
+</html>
